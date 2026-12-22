@@ -58,7 +58,12 @@ jobs:
           name: ${{ matrix.target }}
           path: release/*
 
+  # The real macOS build, off while GitHub's Mac runners are oversubscribed:
+  # this release changes only Windows, so macos-carry brings the macOS
+  # archives over unchanged from MAC_FROM. To build on Mac again, drop the
+  # if line and put macos back in release's needs.
   macos:
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,10 +91,18 @@ jobs:
           path: release/*
 
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, cross: x86_64-w64-mingw32 }
+          - { target: aarch64-pc-windows-gnu, cross: aarch64-w64-mingw32 }
     runs-on: ubuntu-24.04
     env:
-      TARGET: x86_64-pc-windows-gnu
-      CROSS: x86_64-w64-mingw32
+      TARGET: ${{ matrix.target }}
+      CROSS: ${{ matrix.cross }}
+      LLVM_MINGW: llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64
+      LLVM_MINGW_SHA256: a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +111,25 @@ jobs:
       - name: Build and package
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq flex bison zlib1g-dev libz-mingw-w64-dev g++-mingw-w64-x86-64 zip
+          sudo apt-get install -y -qq flex bison zlib1g-dev zip
+          if [ "$CROSS" = x86_64-w64-mingw32 ]; then
+            sudo apt-get install -y -qq g++-mingw-w64-x86-64 libz-mingw-w64-dev
+          else
+            curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" \
+              "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/$LLVM_MINGW.tar.xz"
+            echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c
+            tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/$LLVM_MINGW/bin:$PATH"
+            echo "$RUNNER_TEMP/$LLVM_MINGW/bin" >> "$GITHUB_PATH"
+          fi
+          if [ "$CROSS" = aarch64-w64-mingw32 ]; then
+            # llvm-mingw has no zlib: build zlib 1.3.1 for ARM64, pinned
+            curl -fsSL -o "$RUNNER_TEMP/zlib.tar.gz" https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+            echo "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23  $RUNNER_TEMP/zlib.tar.gz" | sha256sum -c
+            tar -xzf "$RUNNER_TEMP/zlib.tar.gz" -C "$RUNNER_TEMP"
+            make -C "$RUNNER_TEMP/zlib-1.3.1" -f win32/Makefile.gcc PREFIX=$CROSS- libz.a
+            export WIN_CPPFLAGS="-include io.h -I$RUNNER_TEMP/zlib-1.3.1" WIN_LDFLAGS="-L$RUNNER_TEMP/zlib-1.3.1"
+          fi
           CROSS=$CROSS asciiverse/build.sh
           file out/nhfourk.exe
           asciiverse/package.sh $TARGET
@@ -108,8 +139,26 @@ jobs:
           name: ${{ env.TARGET }}
           path: release/*
 
+  macos-carry:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAC_FROM: "v4.3.0.1+20260414-av.1"
+    steps:
+      - name: macOS archives from the previous release, unchanged
+        run: |
+          mkdir -p dist
+          gh release download "$MAC_FROM" -R "$GITHUB_REPOSITORY" -p '*-apple-darwin*' -D dist
+          ls -l dist
+          test "$(ls dist | wc -l)" -ge 2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carried-apple-darwin
+          path: dist/*
+
   release:
-    needs: [linux, macos, windows]
+    needs: [linux, macos-carry, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

@@ -22,7 +22,10 @@
 # (makedefs, the level compiler and the tileset compiler have to run
 # there), then the game's objects are compiled again with $CROSS-gcc, with
 # libuncursed's Windows console plugin (wincon) in place of tty, and
-# linked statically against MinGW's zlib.
+# linked statically against MinGW's zlib. WIN_CPPFLAGS and WIN_LDFLAGS
+# add to that compile and link (the ARM64 build: its own zlib, and io.h
+# first, since llvm-mingw's wchar.h pulls io.h in after netconnect.h has
+# defined close as closesocket).
 #
 # Needs a C and C++ compiler, make, flex, bison, zlib (static zlib for
 # the static build, MinGW's for Windows) and perl's pod2man for the man
@@ -41,7 +44,7 @@ if [ -n "${CROSS:-}" ]; then
          sed 's|plugins/tty\.o|plugins/wincon.o|; s|plugins/wrap_tty\.o|plugins/wrap_wincon.o|')
   cppflags='-DAIMAKE_BUILDOS_MSWin32 -DDUMBMAKE -DGAMESDATADIR="" -DGAMESSTATEDIR=""
     -include dumbmake/dumbmake.h -Ilibnethack/include -Ilibnethack_common/include
-    -Inethack/include -Itilesets/include -Ilibuncursed/include'
+    -Inethack/include -Itilesets/include -Ilibuncursed/include '"${WIN_CPPFLAGS:-}" 
   W=build-win
   (
     cd "$B" && rm -rf "$W" && mkdir -p "$W"
@@ -54,7 +57,7 @@ if [ -n "${CROSS:-}" ]; then
       esac
       list="$list $out"
     done
-    "$CROSS-g++" -static -s $list -lz -lws2_32 -lshell32 -o "$W/nhfourk.exe"
+    "$CROSS-g++" -static -s $list ${WIN_LDFLAGS:-} -lz -lws2_32 -lshell32 -o "$W/nhfourk.exe"
   )
   cp "$B/$W/nhfourk.exe" out/nhfourk.exe
 else

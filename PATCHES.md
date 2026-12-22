@@ -114,3 +114,15 @@ can.
 - **How to play it, at the top of README.** A short note on installing and
   starting it with av, or from a release archive; the original text follows
   unchanged.
+
+- `asciiverse/build.sh` takes WIN_CPPFLAGS and WIN_LDFLAGS for the Windows
+  compile and link. The ARM64 build sets them for its own zlib 1.3.1
+  (llvm-mingw has none; built in the workflow, pinned by sha256) and for
+  `-include io.h`, since llvm-mingw's wchar.h pulls io.h in after
+  netconnect.h has defined close as closesocket (v4.3.0.1+20260414-av.2).
+
+- Windows ARM64 (aarch64-pc-windows-gnu, v4.3.0.1+20260414-av.2): the same Windows build,
+  cross-compiled on Linux with llvm-mingw 20261202 (pinned by sha256) beside
+  the x64 MinGW build. No source change.
+- macOS archives in v4.3.0.1+20260414-av.2 are carried over unchanged from v4.3.0.1+20260414-av.1 (Mac
+  runners oversubscribed; no Mac-side change).
